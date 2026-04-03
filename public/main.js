@@ -1,22 +1,21 @@
-// UI Elements
-const dot = document.getElementById('connection-dot');
-const statusText = document.getElementById('connection-text');
-const elHandType = document.getElementById('hand-type');
-const elTotalForce = document.getElementById('total-force');
+// Telemetry Elements
+const statusText = document.getElementById('status-text');
+const handType = document.getElementById('hand-type');
+const totalForce = document.getElementById('total-force');
 
 const imuW = document.getElementById('imu-w');
 const imuX = document.getElementById('imu-x');
 const imuY = document.getElementById('imu-y');
 const imuZ = document.getElementById('imu-z');
 
-const bars = {
-    thumb: document.getElementById('bar-thumb'),
-    index: document.getElementById('bar-index'),
-    middle: document.getElementById('bar-middle'), 
-    ring: document.getElementById('bar-ring'),
-    little: document.getElementById('bar-little'),
+const flexBars = {
+    thumb: document.getElementById('flex-thumb'),
+    index: document.getElementById('flex-index'),
+    middle: document.getElementById('flex-middle'),
+    ring: document.getElementById('flex-ring'),
+    little: document.getElementById('flex-little'),
 };
-const vals = {
+const flexVals = {
     thumb: document.getElementById('val-thumb'),
     index: document.getElementById('val-index'),
     middle: document.getElementById('val-middle'),
@@ -24,10 +23,14 @@ const vals = {
     little: document.getElementById('val-little'),
 };
 
+const svgSensors = document.getElementById('sensors');
+const svgOutlines = document.getElementById('outlines');
+const sensorNodes = new Array(256).fill(null);
+
 function valueToColor(val) {
-    if (val <= 0) return 'rgba(17, 34, 51, 0.4)'; // resting state (dark blue-grey)
+    if (val <= 0) return '#101625'; // Resting state: super dark navy
     
-    // Gradient: #112233 -> #00d2ff(cy) -> #00ff88(gr) -> #ffea00(yl) -> #ff2a5f(rd)
+    // Gradient: #112a46 -> #00d2ff(cyan) -> #00ff88(green) -> #ffea00(yellow) -> #ff2a5f(red)
     let r, g, b;
     if (val < 60) {
         r = 0; g = val*3.5; b = 255;
@@ -41,73 +44,102 @@ function valueToColor(val) {
     return `rgb(${Math.min(255,r)},${Math.min(255,g)},${Math.min(255,b)})`;
 }
 
-// Right hand sensor indices from PDF
-const idxThumb = [240,239,238,256,255,254,16,15,14,32,31,30].map(v=>v-1); 
-const idxIndex = [237,236,235,253,252,251,13,12,11,29,28,27].map(v=>v-1);
-const idxMiddle = [234,233,232,250,249,248,10,9,8,26,25,24].map(v=>v-1);
-const idxRing = [231,230,229,247,246,245,7,6,5,23,22,21].map(v=>v-1);
-const idxLittle = [228,227,226,244,243,242,4,3,2,20,19,18].map(v=>v-1);
-
-// Generating Palm indices (remaining block)
-const mappedIndices = new Set([...idxThumb, ...idxIndex, ...idxMiddle, ...idxRing, ...idxLittle]);
-const idxPalm = [];
-for(let i=0; i<256; i++) {
-    // Arbitrary selection of roughly 100 unused indices to represent palm for demo
-    if(!mappedIndices.has(i) && (i % 2 === 0) && idxPalm.length < 90) {
-        idxPalm.push(i);
-    }
-}
-
-const handContainer = document.getElementById('hand-ui');
-const sensorNodes = new Array(256).fill(null);
-
-function lerp2D(p1, p2, t) {
-    return { x: p1.x + (p2.x - p1.x)*t, y: p1.y + (p2.y - p1.y)*t };
-}
-
-function drawFinger(indices, basePoint, tipPoint) {
-    indices.forEach((sensorIndex, i) => {
-        const t = i / (indices.length - 1);
-        const pos = lerp2D(basePoint, tipPoint, t);
-        
-        const div = document.createElement('div');
-        div.className = 'sensor-node';
-        div.style.left = pos.x + 'px';
-        div.style.top = pos.y + 'px';
-        handContainer.appendChild(div);
-        sensorNodes[sensorIndex] = div;
-    });
-}
-
-// Map centers of the CSS finger divs defined in index.html
-drawFinger(idxThumb, {x: 170, y: 350}, {x: 100, y: 280});
-drawFinger(idxIndex, {x: 200, y: 250}, {x: 190, y: 120});
-drawFinger(idxMiddle, {x: 250, y: 250}, {x: 250, y: 100});
-drawFinger(idxRing, {x: 300, y: 250}, {x: 310, y: 120});
-drawFinger(idxLittle, {x: 340, y: 260}, {x: 360, y: 160});
-
-// Draw Palm cleanly within the rounded rect (160x180 at 170, 260) -> Center: 250, 350
-// We place them in a neat neat hexagonal or grid array instead of random to make it look extremely clean
-let count = 0;
-for(let row=0; row<10; row++) {
-    for(let col=0; col<9; col++) {
-        if (count >= idxPalm.length) break;
-        // Check if inside ellipse for neatness
-        const dx = (col - 4)*15;
-        const dy = (row - 4.5)*15;
-        if ((dx*dx)/(70*70) + (dy*dy)/(80*80) <= 1.0) {
-            const div = document.createElement('div');
-            div.className = 'sensor-node';
-            div.style.left = (250 + dx) + 'px';
-            div.style.top = (350 + dy) + 'px';
-            handContainer.appendChild(div);
-            sensorNodes[idxPalm[count]] = div;
-            count++;
+// Build 3x4 Grids for each finger
+function buildFingerGrid(baseX, baseY, width, height, indices, angleDeg=0) {
+    // indices comes in rows of 3 (Top to Bottom)
+    // Draw an outline boundary capsule for the finger
+    const rad = angleDeg * (Math.PI / 180);
+    const hw = width / 2;
+    
+    // Create outline rect
+    const outline = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    outline.setAttribute("x", -width/2);
+    outline.setAttribute("y", 0);
+    outline.setAttribute("width", width);
+    outline.setAttribute("height", height);
+    outline.setAttribute("rx", width/2);
+    
+    // Apply transform relative to the SVG root
+    outline.setAttribute("transform", `translate(${baseX},${baseY}) rotate(${angleDeg})`);
+    svgOutlines.appendChild(outline);
+    
+    // Matrix spacing
+    const ySpacing = height / 5;
+    const xSpacing = width / 4;
+    
+    for (let r=0; r<4; r++) {
+        for (let c=0; c<3; c++) {
+            const index = indices[r*3 + c] - 1; // 1-based to 0-based
+            const lx = -width/2 + xSpacing * (c + 1);
+            const ly = ySpacing * (r + 1);
+            
+            // Rotate the local coordinate into global space
+            const gx = baseX + lx * Math.cos(rad) - ly * Math.sin(rad);
+            const gy = baseY + lx * Math.sin(rad) + ly * Math.cos(rad);
+            
+            createSensor(index, gx, gy);
         }
     }
 }
 
-// WebSocket logic
+// Build Palm Grid
+function buildPalmGrid(baseX, baseY, width, height, rowsArr) {
+    const outline = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    outline.setAttribute("x", baseX - width/2);
+    outline.setAttribute("y", baseY);
+    outline.setAttribute("width", width);
+    outline.setAttribute("height", height);
+    outline.setAttribute("rx", 20);
+    svgOutlines.appendChild(outline);
+    
+    const ySpacing = height / 6;
+    rowsArr.forEach((rowIndices, rIdx) => {
+        const xSpacing = width / (rowIndices.length + 1);
+        rowIndices.forEach((index, cIdx) => {
+            const gx = (baseX - width/2) + xSpacing * (cIdx + 1);
+            const gy = baseY + ySpacing * (rIdx + 1);
+            createSensor(index - 1, gx, gy);
+        });
+    });
+}
+
+function createSensor(index, x, y) {
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("cx", x);
+    circle.setAttribute("cy", y);
+    circle.setAttribute("r", 5);
+    circle.setAttribute("fill", "#101625");
+    circle.style.transition = "fill 0.1s, r 0.1s";
+    svgSensors.appendChild(circle);
+    sensorNodes[index] = circle;
+}
+
+// Data Arrays explicitly from JQ manual
+const thm = [240,239,238, 256,255,254, 16,15,14, 32,31,30];
+const ind = [237,236,235, 253,252,251, 13,12,11, 29,28,27];
+const mid = [234,233,232, 250,249,248, 10,9,8,     26,25,24];
+const rng = [231,230,229, 247,246,245, 7,6,5,       23,22,21];
+const lit = [228,227,226, 244,243,242, 4,3,2,       20,19,18];
+
+const palmRows = [
+    [61,60,59,58,57,56,55,54,53,52,51,50],
+    [80,79,78,77,76,75,74,73,72,71,70,69,68,67,66],
+    [96,95,94,93,92,91,90,89,88,87,86,85,84,83,82],
+    [112,111,110,109,108,107,106,105,104,103,102,101,100,99,98],
+    [128,127,126,125,124,123,122,121,120,119,118,117,116,115,114]
+];
+
+// Layout logic for visual right hand spread
+buildFingerGrid(150, 220, 44, 130, thm, -35); // Thumb (angled left)
+buildFingerGrid(220, 80, 36, 170, ind, -8);   // Index
+buildFingerGrid(280, 50, 38, 190, mid, 0);    // Middle
+buildFingerGrid(340, 70, 36, 180, rng, 8);    // Ring
+buildFingerGrid(400, 140, 34, 140, lit, 20);  // Little
+
+buildPalmGrid(275, 270, 200, 200, palmRows);  // Massive Palm Block
+
+
+// WebSocket Streaming Logic
 const wsParams = new URL(window.location.href);
 const wsUrl = `ws://${wsParams.hostname}:${wsParams.port || 8000}/ws`;
 
@@ -115,14 +147,12 @@ let ws;
 function connect() {
     ws = new WebSocket(wsUrl);
     ws.onopen = () => {
-        dot.className = 'dot connected';
         statusText.innerText = "LINK ESTABLISHED";
-        statusText.style.color = "var(--success)";
+        statusText.style.color = "#00ff88";
     };
     ws.onclose = () => {
-        dot.className = 'dot disconnected';
         statusText.innerText = "LINK DISCONNECTED";
-        statusText.style.color = "var(--danger)";
+        statusText.style.color = "#ff2a5f";
         setTimeout(connect, 2000);
     };
     ws.onmessage = (e) => {
@@ -132,71 +162,61 @@ function connect() {
 }
 connect();
 
-function getAvg(arr, idxList) {
-    if(!arr || arr.length < 256) return 0;
-    let sum = 0;
-    for(let i of idxList) sum += arr[i];
-    return sum / idxList.length;
-}
-
 function updateUI(data) {
     if (!data.connected) {
         statusText.innerText = "GLOVE OFFLINE";
-        statusText.style.color = "var(--text-muted)";
+        statusText.style.color = "#64748b";
         return;
     }
-    statusText.innerText = "DATA STREAMING";
-    statusText.style.color = "var(--success)";
+    statusText.innerText = "STREAMING DATA";
+    statusText.style.color = "#00ff88";
 
-    elHandType.innerText = data.hand === 1 ? "LEFT" : (data.hand === 2 ? "RIGHT" : "UNKNOWN");
+    handType.innerText = data.hand === 1 ? "LEFT" : (data.hand === 2 ? "RIGHT" : "UNKNOWN");
 
     let totalF = 0;
-    for(let i=0; i<256; i++) {
+    for (let i = 0; i < 256; i++) {
         const val = data.pressures[i] || 0;
         totalF += val;
         
         const node = sensorNodes[i];
         if (node) {
-            node.style.backgroundColor = valueToColor(val);
+            node.setAttribute("fill", valueToColor(val));
             if (val > 20) {
-                const s = 1 + (val/255)*1.2;
-                node.style.transform = `translate(-50%, -50%) scale(${s})`;
-                node.style.boxShadow = `0 0 ${8*s}px ${valueToColor(val)}`;
-                node.style.border = 'none';
+                const s = 5 + (val/255)*4; // Grow dot radius slightly on press
+                node.setAttribute("r", s);
+                // Optional SVG glow filter could be added, but standard filling is cleaner as requested
             } else {
-                node.style.transform = `translate(-50%, -50%) scale(1)`;
-                node.style.boxShadow = `none`;
-                node.style.border = '1px solid rgba(255,255,255,0.1)';
+                node.setAttribute("r", 5);
             }
         }
     }
-    elTotalForce.innerText = (totalF * 0.01).toFixed(1) + " N";
+    
+    // Scale heuristic (display arbitrary Newtons)
+    totalForce.innerText = (totalF * 0.01).toFixed(1) + " N";
 
-    // Flexion specific updates using mapped array lists derived from PDF pg 13
-    let thumbF = getAvg(data.pressures, [5, 114]);
-    let indexF = getAvg(data.pressures, [8, 24]);
-    let middleF = getAvg(data.pressures, [11, 27]);
-    let ringF = getAvg(data.pressures, [14, 30]);
-    let littleF = getAvg(data.pressures, [232]);
+    // Exact Flexion indices provided by diagram
+    let thumbF = data.pressures[47-1] || 0;
+    let indexF = data.pressures[44-1] || 0;
+    let middleF = data.pressures[41-1] || 0;
+    let ringF = data.pressures[38-1] || 0;
+    let littleF = data.pressures[35-1] || 0;
 
-    const setBar = (key, val) => {
-        let pct = Math.min(100, Math.max(0, (val / 100) * 100)); // Flexion threshold mapping
-        bars[key].style.width = pct + "%";
-        vals[key].innerText = Math.round(pct) + "%";
+    const setFlex = (key, val) => {
+        let pct = Math.min(100, Math.max(0, (val / 150) * 100)); // Threshold mapping
+        flexBars[key].style.width = pct + "%";
+        flexVals[key].innerText = Math.round(pct) + "%";
     };
 
-    setBar('thumb', thumbF);
-    setBar('index', indexF);
-    setBar('middle', middleF);
-    setBar('ring', ringF);
-    setBar('little', littleF);
+    setFlex('thumb', thumbF);
+    setFlex('index', indexF);
+    setFlex('middle', middleF);
+    setFlex('ring', ringF);
+    setFlex('little', littleF);
 
-    // IMU Quaternions Explicit Readout
-    if(data.quaternion && data.quaternion.length === 4) {
-        const [w, x, y, z] = data.quaternion;
-        imuW.innerText = w.toFixed(3);
-        imuX.innerText = x.toFixed(3);
-        imuY.innerText = y.toFixed(3);
-        imuZ.innerText = z.toFixed(3);
+    if (data.quaternion && data.quaternion.length === 4) {
+        imuW.innerText = data.quaternion[0].toFixed(3);
+        imuX.innerText = data.quaternion[1].toFixed(3);
+        imuY.innerText = data.quaternion[2].toFixed(3);
+        imuZ.innerText = data.quaternion[3].toFixed(3);
     }
 }
