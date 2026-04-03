@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JQ Right Hand Visualizer</title>
+    <title>JQ Dual Glove Tactile Visualizer</title>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -14,10 +14,10 @@
             --text-main: #e2e8f0;
             --text-muted: #64748b;
         }
-        
-        body { 
-            background: var(--bg-base); 
-            color: var(--text-main); 
+
+        body {
+            background: var(--bg-base);
+            color: var(--text-main);
             font-family: 'Inter', sans-serif;
             margin: 0; padding: 20px;
             display: flex; gap: 20px;
@@ -33,16 +33,16 @@
             box-shadow: 0 8px 32px rgba(0,0,0,0.5);
             display: flex; flex-direction: column;
         }
-        
+
         .title { font-family: 'Orbitron', sans-serif; font-size: 1.1rem; color: var(--accent); margin-bottom: 20px; text-transform: uppercase; border-bottom: 1px solid var(--glass-border); padding-bottom: 10px; }
         .sub-title { font-family: 'Orbitron', sans-serif; font-size: 0.85rem; color: var(--text-muted); margin: 15px 0 10px 0; }
 
         .sidebar { width: 320px; overflow-y: auto; }
-        
+
         .metric-row { display: flex; justify-content: space-between; font-family: 'Orbitron', monospace; margin-bottom: 8px; font-size: 0.85rem; }
         .metric-label { color: var(--text-muted); }
         .metric-val { color: var(--text-main); font-weight: bold; }
-        
+
         .bar-container { display: flex; align-items: center; gap: 10px; font-family: 'Orbitron', monospace; font-size: 0.75rem; margin-bottom: 8px; }
         .bar-label { width: 60px; color: var(--text-muted); }
         .bar-track { flex: 1; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; }
@@ -50,13 +50,13 @@
         .bar-val { width: 40px; text-align: right; color: var(--accent); }
 
         .main-canvas { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; }
-        
+
         .legend-gradient {
             width: 300px; height: 12px; border-radius: 6px;
             background: linear-gradient(90deg, #101625, #00d2ff, #00ff88, #ffea00, #ff2a5f);
             margin: 10px auto;
         }
-        
+
         /* Raw Data Grid */
         .raw-data-panel {
             width: 380px; overflow-y: auto; font-family: monospace; font-size: 0.7rem;
@@ -72,14 +72,46 @@
         }
         .raw-cell.active { color: #fff; background: rgba(0, 210, 255, 0.2); }
 
+        /* Glove selector tabs */
+        .glove-tabs {
+            display: flex; gap: 8px; margin-bottom: 16px;
+        }
+        .glove-tab {
+            flex: 1; padding: 8px 0;
+            font-family: 'Orbitron', sans-serif; font-size: 0.8rem;
+            text-transform: uppercase; cursor: pointer;
+            border: 1px solid var(--glass-border);
+            border-radius: 6px;
+            background: transparent; color: var(--text-muted);
+            transition: all 0.15s;
+        }
+        .glove-tab:hover { border-color: var(--accent); color: var(--text-main); }
+        .glove-tab.active { background: rgba(0,210,255,0.15); border-color: var(--accent); color: var(--accent); }
+        .glove-tab .dot {
+            display: inline-block; width: 7px; height: 7px;
+            border-radius: 50%; background: #ff2a5f;
+            margin-right: 6px; vertical-align: middle;
+        }
+        .glove-tab .dot.online { background: #00ff88; }
     </style>
 </head>
 <body>
-    
+
     <div class="panel sidebar">
         <h2 class="title">JQ TELEMETRY</h2>
+
+        <!-- Glove selector -->
+        <div class="glove-tabs">
+            <button class="glove-tab active" id="tab-left" onclick="selectGlove('left')">
+                <span class="dot" id="dot-left"></span>LEFT
+            </button>
+            <button class="glove-tab" id="tab-right" onclick="selectGlove('right')">
+                <span class="dot" id="dot-right"></span>RIGHT
+            </button>
+        </div>
+
         <div class="metric-row"><span class="metric-label">STATUS</span><span id="status-text" class="metric-val" style="color: #ff2a5f;">DISCONNECTED</span></div>
-        <div class="metric-row"><span class="metric-label">HAND DETECTED</span><span id="hand-type" class="metric-val" style="color: var(--accent);">UNKNOWN</span></div>
+        <div class="metric-row"><span class="metric-label">ACTIVE GLOVE</span><span id="hand-type" class="metric-val" style="color: var(--accent);">--</span></div>
         <div class="metric-row"><span class="metric-label">TOTAL GRIP FORCE</span><span id="total-force" class="metric-val" style="color: #ffea00; font-size: 1.2rem;">0.0 N</span></div>
 
         <h3 class="sub-title">IMU QUATERNIONS</h3>
@@ -97,15 +129,14 @@
     </div>
 
     <div class="panel main-canvas">
-        <h2 class="title" style="position: absolute; top: 20px; left: 20px; border: none;">PHYSICAL RIGHT HAND TOPOLOGY</h2>
-        
+        <h2 class="title" id="canvas-title" style="position: absolute; top: 20px; left: 20px; border: none;">HAND TOPOLOGY</h2>
+
         <div style="position: absolute; top: 20px; right: 20px; text-align: center;">
             <div style="font-family: 'Orbitron'; font-size: 0.7rem; color: var(--text-muted); margin-bottom: 5px;">FORCE GRADIENT</div>
             <div class="legend-gradient"></div>
             <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted);"><span>0</span><span>255</span></div>
         </div>
 
-        <!-- Master SVG for perfect physical hand alignment -->
         <svg id="hand-svg" width="450" height="550" viewBox="0 0 450 550" style="margin-top: 40px; background: rgba(255,255,255,0.02); border-radius: 20px;">
             <g id="sensors"></g>
         </svg>
