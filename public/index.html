@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>JQ Right Hand Visualizer</title>
-    <link rel="stylesheet" href="/static/style.css">
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -29,49 +28,49 @@
         .panel {
             background: var(--glass-bg);
             border: 1px solid var(--glass-border);
-            border-radius: 16px;
+            border-radius: 12px;
             padding: 20px;
             box-shadow: 0 8px 32px rgba(0,0,0,0.5);
             display: flex; flex-direction: column;
         }
         
-        .title { font-family: 'Orbitron', sans-serif; font-size: 1.2rem; color: var(--accent); margin-bottom: 20px; text-transform: uppercase; border-bottom: 1px solid var(--glass-border); padding-bottom: 10px; }
-        .sub-title { font-family: 'Orbitron', sans-serif; font-size: 0.9rem; color: var(--text-muted); margin: 15px 0 10px 0; }
+        .title { font-family: 'Orbitron', sans-serif; font-size: 1.1rem; color: var(--accent); margin-bottom: 20px; text-transform: uppercase; border-bottom: 1px solid var(--glass-border); padding-bottom: 10px; }
+        .sub-title { font-family: 'Orbitron', sans-serif; font-size: 0.85rem; color: var(--text-muted); margin: 15px 0 10px 0; }
 
-        /* Left Panel */
-        .sidebar { width: 350px; overflow-y: auto; }
+        .sidebar { width: 320px; overflow-y: auto; }
         
-        .metric-row { display: flex; justify-content: space-between; font-family: 'Orbitron', monospace; margin-bottom: 8px; font-size: 0.9rem; }
+        .metric-row { display: flex; justify-content: space-between; font-family: 'Orbitron', monospace; margin-bottom: 8px; font-size: 0.85rem; }
         .metric-label { color: var(--text-muted); }
         .metric-val { color: var(--text-main); font-weight: bold; }
         
-        .bar-container { display: flex; align-items: center; gap: 10px; font-family: 'Orbitron', monospace; font-size: 0.8rem; margin-bottom: 8px; }
+        .bar-container { display: flex; align-items: center; gap: 10px; font-family: 'Orbitron', monospace; font-size: 0.75rem; margin-bottom: 8px; }
         .bar-label { width: 60px; color: var(--text-muted); }
         .bar-track { flex: 1; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; }
         .bar-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.1s; }
         .bar-val { width: 40px; text-align: right; color: var(--accent); }
 
-        /* Center Panel - Hand Canvas */
         .main-canvas { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; }
         
-        #hand-svg-container {
-            position: relative;
-            width: 100%;
-            height: 100%;
-        }
-
-        .sensor-node {
-            position: absolute;
-            border-radius: 50%;
-            transform: translate(-50%, -50%);
-            transition: fill 0.1s, r 0.1s;
-        }
-
         .legend-gradient {
             width: 300px; height: 12px; border-radius: 6px;
-            background: linear-gradient(90deg, #112a46, #00d2ff, #00ff88, #ffea00, #ff2a5f);
+            background: linear-gradient(90deg, #101625, #00d2ff, #00ff88, #ffea00, #ff2a5f);
             margin: 10px auto;
         }
+        
+        /* Raw Data Grid */
+        .raw-data-panel {
+            width: 380px; overflow-y: auto; font-family: monospace; font-size: 0.7rem;
+        }
+        .raw-grid {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 2px;
+        }
+        .raw-cell {
+            background: rgba(255,255,255,0.05); padding: 2px; text-align: center; border-radius: 2px;
+            color: #888;
+        }
+        .raw-cell.active { color: #fff; background: rgba(0, 210, 255, 0.2); }
 
     </style>
 </head>
@@ -89,7 +88,7 @@
         <div class="metric-row"><span class="metric-label">Y</span><span id="imu-y" class="metric-val">0.000</span></div>
         <div class="metric-row"><span class="metric-label">Z</span><span id="imu-z" class="metric-val">0.000</span></div>
 
-        <h3 class="sub-title">FINGER FLEXION (BEND)</h3>
+        <h3 class="sub-title">FINGER FLEXION SENSORS</h3>
         <div class="bar-container"><div class="bar-label">THUMB</div><div class="bar-track"><div id="flex-thumb" class="bar-fill"></div></div><div id="val-thumb" class="bar-val">0%</div></div>
         <div class="bar-container"><div class="bar-label">INDEX</div><div class="bar-track"><div id="flex-index" class="bar-fill"></div></div><div id="val-index" class="bar-val">0%</div></div>
         <div class="bar-container"><div class="bar-label">MIDDLE</div><div class="bar-track"><div id="flex-middle" class="bar-fill"></div></div><div id="val-middle" class="bar-val">0%</div></div>
@@ -98,20 +97,25 @@
     </div>
 
     <div class="panel main-canvas">
-        <h2 class="title" style="position: absolute; top: 20px; left: 20px; border: none;">RIGHT HAND TOPOLOGY</h2>
+        <h2 class="title" style="position: absolute; top: 20px; left: 20px; border: none;">PHYSICAL RIGHT HAND TOPOLOGY</h2>
         
         <div style="position: absolute; top: 20px; right: 20px; text-align: center;">
             <div style="font-family: 'Orbitron'; font-size: 0.7rem; color: var(--text-muted); margin-bottom: 5px;">FORCE GRADIENT</div>
             <div class="legend-gradient"></div>
-            <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted);"><span>IDLE</span><span>MAX</span></div>
+            <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted);"><span>0</span><span>255</span></div>
         </div>
 
-        <!-- SVG Container for Hand Outline and Sensors -->
-        <svg id="hand-svg" width="600" height="700" viewBox="0 0 600 700" style="margin-top: 50px;">
-            <!-- Clean Outline will be drawn here -->
-            <g id="outlines" stroke="rgba(255,255,255,0.15)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></g>
+        <!-- Master SVG for perfect physical hand alignment -->
+        <svg id="hand-svg" width="450" height="550" viewBox="0 0 450 550" style="margin-top: 40px; background: rgba(255,255,255,0.02); border-radius: 20px;">
             <g id="sensors"></g>
         </svg>
+    </div>
+
+    <!-- Raw Debug Array -->
+    <div class="panel raw-data-panel">
+        <h2 class="title">RAW ARRAY FEED (256 PTS)</h2>
+        <div class="sub-title">16x16 BYTE STREAM MATRICES</div>
+        <div id="raw-grid" class="raw-grid"></div>
     </div>
 
     <script src="/static/main.js"></script>
