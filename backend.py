@@ -30,6 +30,35 @@ HAND_ID_TO_KEY = {0x01: "left", 0x02: "right"}
 
 active_connections = set()
 
+# Ports currently being read — used by the hotplug watcher to avoid duplicates
+active_ports: set[str] = set()
+active_ports_lock = threading.Lock()
+
+
+def _is_glove_port(p) -> bool:
+    dev  = p.device.lower()
+    desc = (p.description or "").lower()
+    return ('usbmodem' in dev or 'usbserial' in dev or
+            'ch340' in desc or 'cp210' in desc or 'ftdi' in desc)
+
+
+def _start_port(port_device: str):
+    with active_ports_lock:
+        if port_device in active_ports:
+            return
+        active_ports.add(port_device)
+    print(f"Hotplug: new port detected → {port_device}")
+    threading.Thread(target=read_serial, args=(port_device,), daemon=True).start()
+
+
+def hotplug_watcher():
+    """Poll for new USB serial ports every 2 seconds and start readers as needed."""
+    while True:
+        threading.Event().wait(2)
+        for p in serial.tools.list_ports.comports():
+            if _is_glove_port(p):
+                _start_port(p.device)
+
 
 def read_serial(port_device):
     """One thread per USB serial port (one per Bluetooth receiver)."""
@@ -38,6 +67,8 @@ def read_serial(port_device):
         ser = serial.Serial(port_device, 921600, timeout=1)
     except Exception as e:
         print(f"Failed to open {port_device}: {e}")
+        with active_ports_lock:
+            active_ports.discard(port_device)
         return
 
     sync_pattern = b'\xaa\x55\x03\x99'
@@ -104,6 +135,10 @@ def read_serial(port_device):
                 glove_states[key]["connected"] = False
             break
 
+    with active_ports_lock:
+        active_ports.discard(port_device)
+    print(f"Port {port_device} closed — will re-detect on reconnect")
+
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
@@ -123,12 +158,7 @@ async def websocket_endpoint(websocket: WebSocket):
 @app.on_event("startup")
 async def startup_event():
     ports = serial.tools.list_ports.comports()
-    found = []
-    for p in ports:
-        dev = p.device.lower()
-        desc = (p.description or "").lower()
-        if 'usbmodem' in dev or 'usbserial' in dev or 'ch340' in desc or 'cp210' in desc or 'ftdi' in desc:
-            found.append(p.device)
+    found = [p.device for p in ports if _is_glove_port(p)]
 
     if not found:
         print("WARNING: No USB serial ports found for gloves.")
@@ -136,7 +166,11 @@ async def startup_event():
     else:
         print(f"Found {len(found)} serial port(s): {found}")
         for port in found:
-            threading.Thread(target=read_serial, args=(port,), daemon=True).start()
+            _start_port(port)
+
+    # Background thread watches for newly plugged-in gloves
+    threading.Thread(target=hotplug_watcher, daemon=True).start()
+    print("Hotplug watcher started — will auto-detect new gloves every 2 s")
 
 
 if __name__ == "__main__":
